@@ -1,0 +1,8 @@
+# Photo Optimizer Backend - Requirements
+flask>=2.0.0
+flask-cors>=3.0.0
+gunicorn>=20.0.0
+opencv-python-headless>=4.5.0
+numpy>=1.19.0
+Pillow>=8.0.0
+imagehash>=4.2.0
