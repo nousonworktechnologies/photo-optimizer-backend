@@ -1079,6 +1079,28 @@ def group_photos(results: List[PhotoResult], hash_threshold: int = 10) -> List[L
 
 
 # ============================================================================
+# JSON SERIALIZATION HELPER
+# ============================================================================
+
+def convert_to_serializable(obj):
+    """Convert numpy types to Python native types for JSON serialization"""
+    if isinstance(obj, dict):
+        return {k: convert_to_serializable(v) for k, v in obj.items()}
+    elif isinstance(obj, list):
+        return [convert_to_serializable(item) for item in obj]
+    elif isinstance(obj, (np.bool_, np.bool)):
+        return bool(obj)
+    elif isinstance(obj, (np.integer, np.int64, np.int32)):
+        return int(obj)
+    elif isinstance(obj, (np.floating, np.float64, np.float32)):
+        return float(obj)
+    elif isinstance(obj, np.ndarray):
+        return obj.tolist()
+    else:
+        return obj
+
+
+# ============================================================================
 # FLASK APP
 # ============================================================================
 
@@ -1155,7 +1177,7 @@ def analyze_photos_endpoint():
             "space_saved_percent": round((1 - len(groups) / total) * 100, 1) if total else 0
         }
         
-        groups_data = [[asdict(r) for r in g] for g in groups]
+        groups_data = [[convert_to_serializable(asdict(r)) for r in g] for g in groups]
         
         return jsonify({
             "success": True,
