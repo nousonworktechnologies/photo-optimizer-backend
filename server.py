@@ -87,22 +87,26 @@ app = Flask(__name__)
 # Set max content length (50MB)
 app.config['MAX_CONTENT_LENGTH'] = 50 * 1024 * 1024
 
-# Configure CORS to allow requests from any origin
-CORS(app, resources={
-    r"/*": {
-        "origins": "*",
-        "methods": ["GET", "POST", "OPTIONS"],
-        "allow_headers": ["Content-Type", "Authorization", "X-Requested-With"],
-        "max_age": 86400
-    }
-})
+# Simple CORS setup - allow all origins
+CORS(app, origins="*", supports_credentials=False)
 
-# Also add manual CORS headers for extra safety
+# Explicitly handle OPTIONS preflight requests
+@app.before_request
+def handle_preflight():
+    if request.method == "OPTIONS":
+        response = app.make_default_options_response()
+        response.headers['Access-Control-Allow-Origin'] = '*'
+        response.headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
+        response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, X-Requested-With'
+        response.headers['Access-Control-Max-Age'] = '86400'
+        return response
+
+# Add CORS headers to ALL responses
 @app.after_request
-def after_request(response):
-    response.headers.add('Access-Control-Allow-Origin', '*')
-    response.headers.add('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-Requested-With')
-    response.headers.add('Access-Control-Allow-Methods', 'GET,POST,OPTIONS')
+def add_cors_headers(response):
+    response.headers['Access-Control-Allow-Origin'] = '*'
+    response.headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
+    response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, X-Requested-With'
     return response
 
 
@@ -1111,8 +1115,8 @@ analyzer = PhotoAnalyzerV3()
 def home():
     return jsonify({
         "status": "ok",
-        "message": "Photo Optimizer API v3.0.1",
-        "version": "3.0.1",
+        "message": "Photo Optimizer API v3.0.2",
+        "version": "3.0.2",
         "max_image_dim": MAX_IMAGE_DIM,
         "features": [
             "Multi-cascade face detection",
@@ -1132,7 +1136,7 @@ def home():
 
 @app.route('/health')
 def health():
-    return jsonify({"status": "healthy", "version": "3.0.1"})
+    return jsonify({"status": "healthy", "version": "3.0.2"})
 
 
 @app.route('/analyze', methods=['POST'])
@@ -1181,7 +1185,7 @@ def analyze_photos_endpoint():
         
         return jsonify({
             "success": True,
-            "version": "3.0.1",
+            "version": "3.0.2",
             "stats": stats,
             "groups": groups_data,
             "errors": errors if errors else None
