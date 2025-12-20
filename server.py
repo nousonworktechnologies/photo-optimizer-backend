@@ -34,7 +34,58 @@ from collections import defaultdict
 import traceback
 import math
 
+# Maximum image dimension (resize larger images to this)
+MAX_IMAGE_DIM = 1600
+
+def resize_image_if_needed(image_bytes: bytes) -> bytes:
+    """Resize image if too large, preserving EXIF orientation"""
+    try:
+        # Open with PIL to handle EXIF rotation
+        pil_image = Image.open(io.BytesIO(image_bytes))
+        
+        # Handle EXIF orientation
+        try:
+            from PIL import ExifTags
+            for orientation in ExifTags.TAGS.keys():
+                if ExifTags.TAGS[orientation] == 'Orientation':
+                    break
+            exif = pil_image._getexif()
+            if exif is not None:
+                orientation_value = exif.get(orientation)
+                if orientation_value == 3:
+                    pil_image = pil_image.rotate(180, expand=True)
+                elif orientation_value == 6:
+                    pil_image = pil_image.rotate(270, expand=True)
+                elif orientation_value == 8:
+                    pil_image = pil_image.rotate(90, expand=True)
+        except:
+            pass
+        
+        # Check if resize needed
+        w, h = pil_image.size
+        if max(w, h) > MAX_IMAGE_DIM:
+            # Calculate new size
+            if w > h:
+                new_w = MAX_IMAGE_DIM
+                new_h = int(h * MAX_IMAGE_DIM / w)
+            else:
+                new_h = MAX_IMAGE_DIM
+                new_w = int(w * MAX_IMAGE_DIM / h)
+            
+            pil_image = pil_image.resize((new_w, new_h), Image.LANCZOS)
+        
+        # Convert back to bytes
+        output = io.BytesIO()
+        pil_image.save(output, format='JPEG', quality=90)
+        return output.getvalue()
+    except Exception as e:
+        print(f"Resize error: {e}")
+        return image_bytes
+
 app = Flask(__name__)
+
+# Set max content length (50MB)
+app.config['MAX_CONTENT_LENGTH'] = 50 * 1024 * 1024
 
 # Configure CORS to allow requests from any origin
 CORS(app, resources={
@@ -1038,8 +1089,9 @@ analyzer = PhotoAnalyzerV3()
 def home():
     return jsonify({
         "status": "ok",
-        "message": "Photo Optimizer API v3.0",
-        "version": "3.0.0",
+        "message": "Photo Optimizer API v3.0.1",
+        "version": "3.0.1",
+        "max_image_dim": MAX_IMAGE_DIM,
         "features": [
             "Multi-cascade face detection",
             "Advanced eye state detection (pupil + intensity + EAR)",
@@ -1049,14 +1101,16 @@ def home():
             "512-dim CNN embeddings",
             "5-tier duplicate classification",
             "Temporal clustering (EXIF)",
-            "Adaptive scoring (portrait/landscape)"
+            "Adaptive scoring (portrait/landscape)",
+            "Auto image resize for performance",
+            "EXIF orientation handling"
         ]
     })
 
 
 @app.route('/health')
 def health():
-    return jsonify({"status": "healthy", "version": "3.0.0"})
+    return jsonify({"status": "healthy", "version": "3.0.1"})
 
 
 @app.route('/analyze', methods=['POST'])
@@ -1070,15 +1124,23 @@ def analyze_photos_endpoint():
             return jsonify({"error": "No files provided"}), 400
         
         results = []
+        errors = []
         for file in files:
             if file.filename:
-                image_bytes = file.read()
-                result = analyzer.analyze_photo(image_bytes, file.filename)
-                if result:
-                    results.append(result)
+                try:
+                    image_bytes = file.read()
+                    # Resize if too large (saves memory and time)
+                    image_bytes = resize_image_if_needed(image_bytes)
+                    result = analyzer.analyze_photo(image_bytes, file.filename)
+                    if result:
+                        results.append(result)
+                    else:
+                        errors.append(f"Could not analyze: {file.filename}")
+                except Exception as e:
+                    errors.append(f"Error with {file.filename}: {str(e)}")
         
         if not results:
-            return jsonify({"error": "Could not analyze any photos"}), 400
+            return jsonify({"error": "Could not analyze any photos", "details": errors}), 400
         
         groups = group_photos(results)
         
@@ -1089,6 +1151,7 @@ def analyze_photos_endpoint():
             "best_count": len(groups),
             "closed_eyes": sum(1 for r in results if r.has_closed_eyes),
             "blurry": sum(1 for r in results if r.is_blurry),
+            "faces_detected": sum(r.face_count for r in results),
             "space_saved_percent": round((1 - len(groups) / total) * 100, 1) if total else 0
         }
         
@@ -1096,9 +1159,10 @@ def analyze_photos_endpoint():
         
         return jsonify({
             "success": True,
-            "version": "3.0.0",
+            "version": "3.0.1",
             "stats": stats,
-            "groups": groups_data
+            "groups": groups_data,
+            "errors": errors if errors else None
         })
     
     except Exception as e:
