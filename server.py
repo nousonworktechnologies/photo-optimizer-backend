@@ -35,7 +35,24 @@ import traceback
 import math
 
 app = Flask(__name__)
-CORS(app)
+
+# Configure CORS to allow requests from any origin
+CORS(app, resources={
+    r"/*": {
+        "origins": "*",
+        "methods": ["GET", "POST", "OPTIONS"],
+        "allow_headers": ["Content-Type", "Authorization", "X-Requested-With"],
+        "max_age": 86400
+    }
+})
+
+# Also add manual CORS headers for extra safety
+@app.after_request
+def after_request(response):
+    response.headers.add('Access-Control-Allow-Origin', '*')
+    response.headers.add('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-Requested-With')
+    response.headers.add('Access-Control-Allow-Methods', 'GET,POST,OPTIONS')
+    return response
 
 
 # ============================================================================
